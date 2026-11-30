@@ -8,11 +8,10 @@
   "seed": 42,
   "qsvm": {
     "feature_map": {
-      "type": "ZZFeatureMap",
+      "type": "AngleEncoding",
       "params": {
-        "reps": 2,
-        "entanglement": "linear",
-        "phi_type": "standard"
+        "rotation": "ry",
+        "entanglement": "linear"
       }
     },
     "C": 1.0,
