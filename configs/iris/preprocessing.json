@@ -1,9 +1,19 @@
 {
   "task": "classification",
   "target": "species",
+  "binary": {
+    "classes": [
+      "versicolor",
+      "virginica"
+    ]
+  },
   "drop_columns": [],
   "max_categories": 10,
-  "n_components": 4,
+  "missing": "median",
+  "reduction": {
+    "method": "pca",
+    "n_components": 4
+  },
   "test_size": 0.25,
   "seed": 42,
   "feature_range": [
