@@ -14,7 +14,7 @@ BASE=https://raw.githubusercontent.com/Daniel-M-Bull/bmc-integrator-training-dat
 DEST=${QAPTIVA_DEST:-$HOME/qaptiva}
 SRC_CODE=$HOME/qlmaas/code
 PY=$HOME/qlmaas/venv/bin/python
-FILES="bin/qaptiva_job.sh lib/qaptiva_job.py lib/qaptiva_access.py scripts/qsvm/run_qsvm.py scripts/tools/batch_probe.py scripts/tools/size_probe.py"
+FILES="bin/qaptiva_job.sh lib/qaptiva_job.py lib/qaptiva_access.py scripts/qsvm/run_qsvm.py scripts/tools/batch_probe.py scripts/tools/size_probe.py scripts/grover/grover.py"
 
 TMP=$(mktemp -d "$HOME/.qaptiva_deploy.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
