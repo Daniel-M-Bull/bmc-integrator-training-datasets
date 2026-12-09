@@ -227,6 +227,16 @@ def action_run(args) -> int:
     return code
 
 
+JOB_STATUS = {1: "WAITING", 2: "RUNNING", 3: "DONE", 4: "CANCELLED", 5: "UNKNOWN_JOB", 6: "IN_BUCKET",
+              7: "DELETED", 8: "STOPPED", 9: "FAILED"}  # qat.comm.qlmaas.ttypes.JobStatus
+
+
+def status_name(status) -> str:
+    """JobInfo.status comes as a number (3), get_status() as text ('done'): always the name in capitals."""
+    text = str(status).strip()
+    return JOB_STATUS.get(int(text), text) if text.isdigit() else text.split(".")[-1].upper()
+
+
 def is_active(status) -> bool:
     text = str(status).upper()
     return any(s in text for s in ACTIVE) or text.strip() in ("1", "2", "6")
@@ -370,7 +380,7 @@ def action_status(args) -> int:
         if info is None:
             status, queue, dates = "NOT LISTED", "-", "deleted, or not a job of this QLMaaS user"
         else:
-            status = str(getattr(info, "status", "?"))
+            status = status_name(getattr(info, "status", "?"))
             try:
                 queue = conn.get_job(job_id).queue() if is_active(status) else None
             except Exception:
