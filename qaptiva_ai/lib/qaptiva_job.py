@@ -13,6 +13,8 @@ Actions
              Every QLMaaS job / uploaded file is recorded in <run folder>/.qaptiva/qlmaas.json.
              If Control-M kills the job, running QLMaaS jobs of the run are cancelled.
   status   Read-only: every QLMaaS job of the run with its status, queue position and dates.
+             Exit 0 if no job of the run failed (DONE, still active, or already deleted by cleanup),
+             50 if any job is FAILED, CANCELLED, STOPPED or UNKNOWN_JOB on the server.
   cleanup  Deletes on the QLMaaS server what the run recorded: waits until its jobs are finished
              (--wait-minutes, default 30), then deletes the job files and the uploaded files.
              It never cancels: a job still unfinished after the wait is left alone and reported (exit 50).
@@ -20,7 +22,8 @@ Actions
              Files on the agent are kept.
 
 Exit codes
-  0 OK | 2 wrong parameters | 50 QLMaaS unreachable, QPU not available or cleanup failed on the server
+  0 OK | 2 wrong parameters | 50 QLMaaS unreachable, QPU not available, cleanup failed on the server,
+  or (status) a QLMaaS job of the run failed
   60 check failed (script, requirement, qubits, certificate) | any other code: the script's own exit code
 """
 
@@ -46,6 +49,7 @@ import qaptiva_access as qa  # noqa: E402
 EXIT_OK, EXIT_USAGE, EXIT_QLMAAS, EXIT_CHECK = 0, 2, 50, 60
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 ACTIVE = ("WAITING", "RUNNING", "IN_BUCKET")  # JobStatus 1, 2, 6
+FAILED = ("FAILED", "CANCELLED", "STOPPED", "UNKNOWN_JOB")  # JobStatus 9, 4, 8, 5: the job did not finish well
 
 
 class Checks:
@@ -392,6 +396,10 @@ def action_status(args) -> int:
         counts[status] = counts.get(status, 0) + 1
         print(f"  {job_id:<28} {status:<12} {queue:>5}  {job.get('circuits', '?'):>8}  {dates}")
     print("summary: " + ", ".join(f"{n} {s}" for s, n in sorted(counts.items())))
+    failed = sum(n for s, n in counts.items() if s in FAILED)
+    if failed:
+        print(f"ERROR: {failed} QLMaaS job(s) of {args.run_id} did not finish well", file=sys.stderr)
+        return EXIT_QLMAAS
     return EXIT_OK
 
 
