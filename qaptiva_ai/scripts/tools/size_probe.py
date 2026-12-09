@@ -104,7 +104,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        qpu = get_qpu(args.qpu)
+        qpu = get_qpu(args.qpu, auto_split=False)  # the probe must see the 413, not split around it
     except Exception as exc:
         print(f"ERROR: QLMaaS not reachable: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 50

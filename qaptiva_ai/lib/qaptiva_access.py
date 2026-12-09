@@ -5,6 +5,8 @@ A script gets a remote QLMaaS QPU without knowing the server, the certificate or
     from qaptiva_access import get_qpu
     qpu = get_qpu("LinAlg")              # or "qat.qpus:LinAlg"; keyword arguments go to the QPU constructor
     result = qpu.submit(job_or_batch)    # same as a myQLM QPU; .join() / .get_result() on the async result
+                                         # a batch over the server's 8 MiB request limit is split automatically
+                                         # (WARNING in the output); get_qpu(..., auto_split=False) to disable
     names = upload(["model.bin"])        # optional: files for the server, stored as "<run id>__model.bin"
 
 Every QLMaaS job submitted through get_qpu() and every file sent with upload() is recorded in the run
@@ -119,11 +121,48 @@ def jobs() -> list[dict]:
 # --------------------------------------------------------------------------- #
 # Remote QPU that records its jobs
 # --------------------------------------------------------------------------- #
+REQUEST_LIMIT = "8 MiB"  # measured with scripts/tools/size_probe.py (HTTP 413 above 8,388,608 B per request)
+
+
+def is_too_large(exc: Exception) -> bool:
+    text = str(exc)
+    return "413" in text or "Request Entity Too Large" in text
+
+
 class TrackedQPU:
-    def __init__(self, qpu, name: str):
-        self._qpu, self.name = qpu, name
+    def __init__(self, qpu, name: str, auto_split: bool = True):
+        self._qpu, self.name, self.auto_split = qpu, name, auto_split
 
     def submit(self, batch, **kwargs):
+        """Submit like a myQLM QPU. If QLMaaS refuses the batch because its request is larger than the server limit
+        (HTTP 413, 8 MiB), the batch is split in two halves, recursively, with a WARNING, and the results of all the
+        parts come back together, in the original order, as one BatchResult."""
+        try:
+            return self._submit_one(batch, **kwargs)
+        except Exception as exc:
+            jobs = list(getattr(batch, "jobs", None) or [])
+            if not (self.auto_split and is_too_large(exc)):
+                raise
+            if len(jobs) < 2:
+                raise RuntimeError(f"a single circuit is larger than the QLMaaS request limit ({REQUEST_LIMIT}): "
+                                   f"{exc}") from exc
+            from qat.core import Batch
+
+            half = len(jobs) // 2
+            print(f"WARNING: batch of {len(jobs)} circuits refused by QLMaaS: its request is larger than the server "
+                  f"limit ({REQUEST_LIMIT} per request, HTTP 413). Splitting it into 2 batches of {half} and "
+                  f"{len(jobs) - half} circuits; results are joined in the original order.", flush=True)
+            record = _current_record()
+            record.setdefault("warnings", []).append(
+                {"at": now(), "warning": f"batch of {len(jobs)} circuits split into {half} + {len(jobs) - half} "
+                                         f"(request > {REQUEST_LIMIT}, HTTP 413)"})
+            _save(record)
+            meta = getattr(batch, "meta_data", None)
+            parts = [self.submit(Batch(jobs=jobs[:half], meta_data=meta), **kwargs),
+                     self.submit(Batch(jobs=jobs[half:], meta_data=meta), **kwargs)]
+            return _SplitResult(parts)
+
+    def _submit_one(self, batch, **kwargs):
         t0 = time.time()
         async_result = self._qpu.submit(batch, **kwargs)
         job_id = getattr(async_result, "job_id", None)
@@ -163,11 +202,52 @@ class _TimedResult:
         return getattr(self._inner, name)
 
 
-def get_qpu(name: str = "LinAlg", **kwargs):
-    """Remote QPU on QLMaaS, e.g. get_qpu("LinAlg"). kwargs go to the QPU constructor."""
+class _SplitResult:
+    """The parts of a split batch seen as one pending result: join() returns one BatchResult in the original order."""
+
+    def __init__(self, parts):
+        self._parts = parts
+
+    def join(self):
+        from qat.core import BatchResult
+
+        results, meta = [], None
+        for part in self._parts:
+            res = part.join()
+            results.extend(getattr(res, "results", None) or [])
+            meta = meta or getattr(res, "meta_data", None)
+        return BatchResult(results=results, meta_data=meta)
+
+    def get_result(self):
+        return self.join()
+
+    def get_status(self, *args, **kwargs):
+        """The 'least finished' status of the parts: WAITING / RUNNING first, then anything not DONE, else DONE."""
+        statuses = [str(p.get_status(*args, **kwargs)) for p in self._parts]
+        for key in ("WAITING", "IN_BUCKET", "RUNNING"):
+            for s in statuses:
+                if key in s.upper():
+                    return s
+        return next((s for s in statuses if "DONE" not in s.upper()), statuses[0])
+
+    def cancel(self):
+        return all([p.cancel() for p in self._parts])
+
+    @property
+    def parts(self):
+        return list(self._parts)
+
+    def __getattr__(self, name):
+        return getattr(self._parts[0], name)
+
+
+def get_qpu(name: str = "LinAlg", auto_split: bool = True, **kwargs):
+    """Remote QPU on QLMaaS, e.g. get_qpu("LinAlg"). kwargs go to the QPU constructor.
+    auto_split (default True): a batch refused for its size (HTTP 413) is split in halves with a WARNING."""
     full = qpu_id(name)
-    print(f"QPU {full} remote on QLMaaS {os.environ.get('QLMAAS_HOST')}", flush=True)
-    return TrackedQPU(connection().get_qpu(full)(**kwargs), full)
+    print(f"QPU {full} remote on QLMaaS {os.environ.get('QLMAAS_HOST')}"
+          + ("" if auto_split else " (automatic split disabled)"), flush=True)
+    return TrackedQPU(connection().get_qpu(full)(**kwargs), full, auto_split=auto_split)
 
 
 def upload_prefix(run_id: str | None = None) -> str:

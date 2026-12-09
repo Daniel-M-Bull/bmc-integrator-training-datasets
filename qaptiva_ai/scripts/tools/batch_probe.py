@@ -81,7 +81,8 @@ def run_batch(qpu, n: int, args, seed: int) -> dict:
         row.update(submit_s=round(time.time() - t0, 2), status="SUBMIT_ERROR", error=f"{type(exc).__name__}: {exc}")
         return row
     row["submit_s"] = round(time.time() - t0, 2)
-    row["job_id"] = getattr(result, "_entry", {}).get("job_id")
+    parts = getattr(result, "parts", None)  # a split batch (--allow-split): several server jobs
+    row["job_id"] = (f"split into {len(parts)} jobs" if parts else getattr(result, "_entry", {}).get("job_id"))
 
     deadline = time.time() + args.timeout_min * 60
     status = "?"
@@ -136,12 +137,14 @@ def main() -> int:
     parser.add_argument("--timeout-min", type=float, default=20, help="per batch; then it is cancelled")
     parser.add_argument("--poll-s", type=float, default=2)
     parser.add_argument("--keep-going", action="store_true", help="continue after the first failing batch")
+    parser.add_argument("--allow-split", action="store_true",
+                        help="let qaptiva_access split batches over the request limit (to test the split)")
     args = parser.parse_args()
     sizes = [int(s) for s in args.sizes.split(",") if s.strip()]
 
     out = {"started_at": now(), "params": vars(args), "single": [], "batches": []}
     try:
-        qpu = get_qpu(args.qpu)
+        qpu = get_qpu(args.qpu, auto_split=args.allow_split)  # by default the probe must see the limit
     except Exception as exc:
         print(f"ERROR: QLMaaS not reachable: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 50
