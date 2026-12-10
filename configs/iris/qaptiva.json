@@ -14,7 +14,7 @@
         "entanglement": "linear"
       }
     },
-    "C": 1.5,
+    "C": 1.4,
     "max_batch_jobs": 200
   },
   "classical": {
