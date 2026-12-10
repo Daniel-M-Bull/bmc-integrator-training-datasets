@@ -2,12 +2,12 @@
 #
 # Role of GitHub in the pipeline: source of truth + trigger. It does NOT move data.
 # On every push that changes a dataset or its configs, this workflow tells Control-M
-# "order folder ITECAM_BULL_INTEGRATION for dataset X at commit Y". Control-M then triggers
+# "order folder ITECAM_BULL_INTEGRATION_AIQ for dataset X at commit Y". Control-M then triggers
 # Fabric, which retrieves the files from GitHub itself (pipeline PL_QSVM_Ingest).
 #
 # Repository secrets required:
 #   CTM_ENDPOINT  Automation API base URL, e.g. https://ctm-em.example:8443/automation-api
-#   CTM_API_KEY   Control-M API token (service account allowed to order ITECAM_BULL_INTEGRATION)
+#   CTM_API_KEY   Control-M API token (service account allowed to order ITECAM_BULL_INTEGRATION_AIQ)
 #   CTM_SERVER    Control-M/Server name, e.g. ctm-server-01
 #
 # Network: GitHub-hosted runners must be able to reach CTM_ENDPOINT. If Control-M is
@@ -78,10 +78,10 @@ jobs:
             payload=$(jq -n \
               --arg ctm "$CTM_SERVER" --arg ds "$ds" --arg path "$path" \
               --arg cfg "configs/$ds" --arg ref "$GITHUB_SHA" --arg rid "$run_id" \
-              '{ctm: $ctm, folder: "ITECAM_BULL_INTEGRATION", hold: false, ignoreCriteria: true, independentFlow: true,
+              '{ctm: $ctm, folder: "ITECAM_BULL_INTEGRATION_AIQ", hold: false, ignoreCriteria: true, independentFlow: true,
                 variables: [{DATASET: $ds}, {DATASET_PATH: $path}, {CONFIG_DIR: $cfg},
                             {GIT_REF: $ref}, {RUN_ID: $rid}]}')
-            echo "Ordering ITECAM_BULL_INTEGRATION for $ds (RUN_ID=$run_id)"
+            echo "Ordering ITECAM_BULL_INTEGRATION_AIQ for $ds (RUN_ID=$run_id)"
             curl --fail-with-body -sS -X POST "$CTM_ENDPOINT/run/order" \
               -H "x-api-key: $CTM_API_KEY" -H "Content-Type: application/json" \
               -d "$payload"
